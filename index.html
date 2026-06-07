@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>元素周期表 4択クイズ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .choice-btn:focus { outline:3px solid #2563eb; outline-offset:2px; }
+  .sym-box { font-family: serif; }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+<div class="max-w-3xl mx-auto p-4">
+  <header class="mb-4">
+    <h1 class="text-2xl font-bold">元素周期表 4択クイズ</h1>
+    <p class="text-xs text-slate-500 mt-1">主要 60 元素を 4 つのモードで学習（記号・名称・原子番号・族・周期・分類）</p>
+  </header>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="設定">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <label class="text-sm">
+        <span class="block mb-1 font-medium">出題モード</span>
+        <select id="mode" class="w-full border border-slate-300 rounded px-2 py-1">
+          <option value="sym2name">記号 → 名称</option>
+          <option value="num2sym">原子番号 → 記号</option>
+          <option value="group2el">族 → 例元素</option>
+          <option value="cat2el">分類 → 例元素</option>
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="block mb-1 font-medium">範囲</span>
+        <select id="range" class="w-full border border-slate-300 rounded px-2 py-1">
+          <option value="all">全範囲</option>
+          <option value="main">主要 30 元素（軽量）</option>
+          <option value="period1-3">第 1-3 周期のみ</option>
+        </select>
+      </label>
+      <div class="flex items-end">
+        <button id="start" class="bg-blue-600 hover:bg-blue-700 text-white rounded px-3 py-1.5 text-sm w-full">出題開始</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="進捗">
+    <div class="flex justify-between text-sm mb-1">
+      <span>累計: <span id="solved">0</span> 問</span>
+      <span>正答率(直近30): <span id="rate">-</span></span>
+    </div>
+    <div class="w-full bg-slate-200 rounded h-2" role="progressbar" aria-valuemin="0" aria-valuemax="30" id="bar-wrap">
+      <div id="bar" class="bg-blue-500 h-2 rounded" style="width:0%"></div>
+    </div>
+  </section>
+
+  <main id="quiz" class="bg-white rounded-lg shadow p-4 mb-4" aria-live="polite">
+    <div id="msg" class="text-sm text-slate-500">「出題開始」を押してください。</div>
+  </main>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="苦手元素">
+    <h2 class="font-bold mb-2">苦手元素（連続誤答 3 回以上）</h2>
+    <ol id="weak" class="text-sm list-decimal pl-5 space-y-0.5"></ol>
+  </section>
+
+  <section class="bg-white rounded-lg shadow p-4 mb-4" aria-label="履歴">
+    <h2 class="font-bold mb-2">学習履歴（直近30問）</h2>
+    <ul id="history" class="text-xs space-y-0.5 max-h-48 overflow-auto"></ul>
+    <button id="reset" class="mt-2 text-xs text-red-600 underline">履歴リセット</button>
+  </section>
+</div>
+
+<script>
+"use strict";
+// ===== 元素データ (主要 60 元素) =====
+// {z:原子番号, s:記号, n:名称, g:族(1-18 or "Ln"/"An"), p:周期, c:分類}
+// c: alkali=アルカリ金属, alkaline=アルカリ土類, trans=遷移金属, post=典型金属(他),
+//    metalloid=半金属, nonmetal=非金属, halogen=ハロゲン, noble=希ガス, lanth=ランタノイド, actin=アクチノイド
+const ELS = [
+  {z:1,s:"H",n:"水素",g:1,p:1,c:"nonmetal"},
+  {z:2,s:"He",n:"ヘリウム",g:18,p:1,c:"noble"},
+  {z:3,s:"Li",n:"リチウム",g:1,p:2,c:"alkali"},
+  {z:4,s:"Be",n:"ベリリウム",g:2,p:2,c:"alkaline"},
+  {z:5,s:"B",n:"ホウ素",g:13,p:2,c:"metalloid"},
+  {z:6,s:"C",n:"炭素",g:14,p:2,c:"nonmetal"},
+  {z:7,s:"N",n:"窒素",g:15,p:2,c:"nonmetal"},
+  {z:8,s:"O",n:"酸素",g:16,p:2,c:"nonmetal"},
+  {z:9,s:"F",n:"フッ素",g:17,p:2,c:"halogen"},
+  {z:10,s:"Ne",n:"ネオン",g:18,p:2,c:"noble"},
+  {z:11,s:"Na",n:"ナトリウム",g:1,p:3,c:"alkali"},
+  {z:12,s:"Mg",n:"マグネシウム",g:2,p:3,c:"alkaline"},
+  {z:13,s:"Al",n:"アルミニウム",g:13,p:3,c:"post"},
+  {z:14,s:"Si",n:"ケイ素",g:14,p:3,c:"metalloid"},
+  {z:15,s:"P",n:"リン",g:15,p:3,c:"nonmetal"},
+  {z:16,s:"S",n:"硫黄",g:16,p:3,c:"nonmetal"},
+  {z:17,s:"Cl",n:"塩素",g:17,p:3,c:"halogen"},
+  {z:18,s:"Ar",n:"アルゴン",g:18,p:3,c:"noble"},
+  {z:19,s:"K",n:"カリウム",g:1,p:4,c:"alkali"},
+  {z:20,s:"Ca",n:"カルシウム",g:2,p:4,c:"alkaline"},
+  {z:22,s:"Ti",n:"チタン",g:4,p:4,c:"trans"},
+  {z:24,s:"Cr",n:"クロム",g:6,p:4,c:"trans"},
+  {z:25,s:"Mn",n:"マンガン",g:7,p:4,c:"trans"},
+  {z:26,s:"Fe",n:"鉄",g:8,p:4,c:"trans"},
+  {z:27,s:"Co",n:"コバルト",g:9,p:4,c:"trans"},
+  {z:28,s:"Ni",n:"ニッケル",g:10,p:4,c:"trans"},
+  {z:29,s:"Cu",n:"銅",g:11,p:4,c:"trans"},
+  {z:30,s:"Zn",n:"亜鉛",g:12,p:4,c:"trans"},
+  {z:31,s:"Ga",n:"ガリウム",g:13,p:4,c:"post"},
+  {z:32,s:"Ge",n:"ゲルマニウム",g:14,p:4,c:"metalloid"},
+  {z:33,s:"As",n:"ヒ素",g:15,p:4,c:"metalloid"},
+  {z:34,s:"Se",n:"セレン",g:16,p:4,c:"nonmetal"},
+  {z:35,s:"Br",n:"臭素",g:17,p:4,c:"halogen"},
+  {z:36,s:"Kr",n:"クリプトン",g:18,p:4,c:"noble"},
+  {z:37,s:"Rb",n:"ルビジウム",g:1,p:5,c:"alkali"},
+  {z:38,s:"Sr",n:"ストロンチウム",g:2,p:5,c:"alkaline"},
+  {z:42,s:"Mo",n:"モリブデン",g:6,p:5,c:"trans"},
+  {z:46,s:"Pd",n:"パラジウム",g:10,p:5,c:"trans"},
+  {z:47,s:"Ag",n:"銀",g:11,p:5,c:"trans"},
+  {z:48,s:"Cd",n:"カドミウム",g:12,p:5,c:"trans"},
+  {z:50,s:"Sn",n:"スズ",g:14,p:5,c:"post"},
+  {z:51,s:"Sb",n:"アンチモン",g:15,p:5,c:"metalloid"},
+  {z:53,s:"I",n:"ヨウ素",g:17,p:5,c:"halogen"},
+  {z:54,s:"Xe",n:"キセノン",g:18,p:5,c:"noble"},
+  {z:55,s:"Cs",n:"セシウム",g:1,p:6,c:"alkali"},
+  {z:56,s:"Ba",n:"バリウム",g:2,p:6,c:"alkaline"},
+  {z:57,s:"La",n:"ランタン",g:"Ln",p:6,c:"lanth"},
+  {z:58,s:"Ce",n:"セリウム",g:"Ln",p:6,c:"lanth"},
+  {z:60,s:"Nd",n:"ネオジム",g:"Ln",p:6,c:"lanth"},
+  {z:74,s:"W",n:"タングステン",g:6,p:6,c:"trans"},
+  {z:78,s:"Pt",n:"白金",g:10,p:6,c:"trans"},
+  {z:79,s:"Au",n:"金",g:11,p:6,c:"trans"},
+  {z:80,s:"Hg",n:"水銀",g:12,p:6,c:"trans"},
+  {z:82,s:"Pb",n:"鉛",g:14,p:6,c:"post"},
+  {z:83,s:"Bi",n:"ビスマス",g:15,p:6,c:"post"},
+  {z:85,s:"At",n:"アスタチン",g:17,p:6,c:"halogen"},
+  {z:86,s:"Rn",n:"ラドン",g:18,p:6,c:"noble"},
+  {z:87,s:"Fr",n:"フランシウム",g:1,p:7,c:"alkali"},
+  {z:88,s:"Ra",n:"ラジウム",g:2,p:7,c:"alkaline"},
+  {z:92,s:"U",n:"ウラン",g:"An",p:7,c:"actin"},
+  {z:94,s:"Pu",n:"プルトニウム",g:"An",p:7,c:"actin"}
+];
+
+const CAT_LABEL = {
+  alkali:"アルカリ金属", alkaline:"アルカリ土類金属", trans:"遷移金属",
+  post:"典型金属(その他)", metalloid:"半金属", nonmetal:"非金属",
+  halogen:"ハロゲン", noble:"希ガス", lanth:"ランタノイド", actin:"アクチノイド"
+};
+const MAIN30 = new Set([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,26,29,30,47,50,53,54,79,80,82]);
+
+// ===== 状態 =====
+const LS_HIST="pt_hist", LS_STREAK="pt_streak";
+let history = JSON.parse(localStorage.getItem(LS_HIST)||"[]");
+let wrongStreak = JSON.parse(localStorage.getItem(LS_STREAK)||"{}");
+let current = null;
+
+function saveHist(){
+  localStorage.setItem(LS_HIST, JSON.stringify(history.slice(-30)));
+  localStorage.setItem(LS_STREAK, JSON.stringify(wrongStreak));
+}
+
+function getPool(){
+  const r = document.getElementById("range").value;
+  if(r==="main") return ELS.filter(e=>MAIN30.has(e.z));
+  if(r==="period1-3") return ELS.filter(e=>e.p<=3);
+  return ELS;
+}
+
+function shuffle(a){ return a.slice().sort(()=>Math.random()-0.5); }
+
+function makeQuestion(){
+  const mode = document.getElementById("mode").value;
+  const pool = getPool();
+  if(pool.length<4){ return null; }
+  const ans = pool[Math.floor(Math.random()*pool.length)];
+  let qText="", aText="", optTexts=[];
+  if(mode==="sym2name"){
+    qText = `<div class="text-center my-4"><div class="inline-block bg-slate-100 border-2 border-slate-300 rounded px-6 py-4">
+      <div class="text-xs text-slate-500">記号</div>
+      <div class="sym-box text-4xl font-bold">${ans.s}</div>
+    </div></div><p class="text-center text-sm">この元素の名称は？</p>`;
+    aText = ans.n;
+    const distract = shuffle(pool.filter(e=>e!==ans)).slice(0,3).map(e=>e.n);
+    optTexts = shuffle([aText, ...distract]);
+  } else if(mode==="num2sym"){
+    qText = `<div class="text-center my-4"><div class="inline-block bg-slate-100 border-2 border-slate-300 rounded px-6 py-4">
+      <div class="text-xs text-slate-500">原子番号</div>
+      <div class="sym-box text-4xl font-bold">${ans.z}</div>
+    </div></div><p class="text-center text-sm">この原子番号の元素記号は？</p>`;
+    aText = ans.s;
+    const distract = shuffle(pool.filter(e=>e!==ans)).slice(0,3).map(e=>e.s);
+    optTexts = shuffle([aText, ...distract]);
+  } else if(mode==="group2el"){
+    const gLabel = typeof ans.g==="number" ? `第 ${ans.g} 族` : (ans.g==="Ln" ? "ランタノイド系列" : "アクチノイド系列");
+    qText = `<div class="text-center my-4"><div class="inline-block bg-slate-100 border-2 border-slate-300 rounded px-6 py-3">
+      <div class="text-xs text-slate-500">族</div>
+      <div class="text-2xl font-bold">${gLabel}</div>
+    </div></div><p class="text-center text-sm">この族に属する元素は？</p>`;
+    aText = `${ans.n} (${ans.s})`;
+    // 他の族から
+    const others = pool.filter(e=>e.g!==ans.g);
+    const distract = shuffle(others).slice(0,3).map(e=>`${e.n} (${e.s})`);
+    optTexts = shuffle([aText, ...distract]);
+  } else { // cat2el
+    const cLabel = CAT_LABEL[ans.c];
+    qText = `<div class="text-center my-4"><div class="inline-block bg-slate-100 border-2 border-slate-300 rounded px-6 py-3">
+      <div class="text-xs text-slate-500">分類</div>
+      <div class="text-2xl font-bold">${cLabel}</div>
+    </div></div><p class="text-center text-sm">この分類に属する元素は？</p>`;
+    aText = `${ans.n} (${ans.s})`;
+    const others = pool.filter(e=>e.c!==ans.c);
+    const distract = shuffle(others).slice(0,3).map(e=>`${e.n} (${e.s})`);
+    optTexts = shuffle([aText, ...distract]);
+  }
+  return { ans, qText, aText, optTexts, mode };
+}
+
+function nextQuestion(){
+  current = makeQuestion();
+  if(!current){ document.getElementById("msg").textContent="この範囲では4択を作れません。"; return; }
+  render();
+}
+
+function render(){
+  const q = document.getElementById("quiz");
+  q.innerHTML = `
+    ${current.qText}
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4" role="group" aria-label="選択肢">
+      ${current.optTexts.map((o,i)=>`<button class="choice-btn bg-slate-100 hover:bg-blue-100 border border-slate-300 rounded py-2 px-3 text-sm text-left" data-i="${i}" aria-label="選択肢${i+1}: ${o}">${o}</button>`).join("")}
+    </div>
+    <div id="fb" class="mt-3 text-center text-sm" aria-live="assertive"></div>
+    <div class="mt-3 text-center"><button id="next" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white rounded px-3 py-1.5 text-sm">次の問題</button></div>
+  `;
+  q.querySelectorAll(".choice-btn").forEach(b=>b.addEventListener("click",()=>answer(b.textContent)));
+  document.getElementById("next").addEventListener("click",nextQuestion);
+}
+
+function answer(chosenText){
+  const correct = chosenText===current.aText;
+  const fb = document.getElementById("fb");
+  const key = `${current.ans.s}`;
+  if(correct){
+    fb.textContent = `正解！ ${current.ans.n} (${current.ans.s}) — 原子番号 ${current.ans.z}, ${CAT_LABEL[current.ans.c]}`;
+    wrongStreak[key] = 0;
+  } else {
+    fb.textContent = `不正解。正解は ${current.aText}`;
+    wrongStreak[key] = (wrongStreak[key]||0)+1;
+  }
+  fb.className = "mt-3 text-center text-sm font-bold " + (correct?"text-emerald-600":"text-red-600");
+  history.push({n:`${current.ans.n}(${current.ans.s})`, c:correct, m:current.mode, t:Date.now()});
+  saveHist();
+  document.querySelectorAll(".choice-btn").forEach(b=>{
+    b.disabled = true;
+    if(b.textContent===current.aText) b.classList.add("bg-emerald-100","border-emerald-500");
+    else if(b.textContent===chosenText && !correct) b.classList.add("bg-red-100","border-red-500");
+  });
+  document.getElementById("next").classList.remove("hidden");
+  updateStats();
+}
+
+function updateStats(){
+  const solved = history.length;
+  document.getElementById("solved").textContent = solved;
+  const recent = history.slice(-30);
+  const rate = recent.length ? Math.round(recent.filter(h=>h.c).length/recent.length*100)+"%" : "-";
+  document.getElementById("rate").textContent = rate;
+  document.getElementById("bar").style.width = Math.min(recent.length/30*100,100)+"%";
+  document.getElementById("bar-wrap").setAttribute("aria-valuenow", recent.length);
+  const weak = Object.entries(wrongStreak).filter(([k,v])=>v>=3).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  document.getElementById("weak").innerHTML = weak.length
+    ? weak.map(([k,v])=>{
+        const el = ELS.find(e=>e.s===k);
+        return `<li>${k}${el?` (${el.n})`:""} — 連続誤答 ${v} 回</li>`;
+      }).join("")
+    : `<li class="list-none text-slate-400">該当なし</li>`;
+  document.getElementById("history").innerHTML = history.slice(-30).reverse().map(h=>
+    `<li class="${h.c?'text-emerald-700':'text-red-700'}">${h.c?'○':'×'} ${h.n} <span class="text-slate-400">[${h.m}]</span></li>`
+  ).join("");
+}
+
+document.getElementById("start").addEventListener("click",nextQuestion);
+document.getElementById("reset").addEventListener("click",()=>{
+  if(confirm("履歴をリセットしますか？")){ history=[]; wrongStreak={}; saveHist(); updateStats(); document.getElementById("quiz").innerHTML='<div class="text-sm text-slate-500">「出題開始」を押してください。</div>'; }
+});
+updateStats();
+</script>
+</body>
+</html>
